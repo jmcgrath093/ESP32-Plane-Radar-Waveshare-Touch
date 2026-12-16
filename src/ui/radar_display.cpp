@@ -5,12 +5,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 #include "config.h"
+#include "data/world_coastline.h"
 #include "hardware/display.h"
 #include "hardware/display_font.h"
 #include "services/adsb_client.h"
+#include "services/flight_route.h"
+#include "services/map_outline.h"
 #include "services/radar_location.h"
 #include "ui/radar_range.h"
 #include "ui/radar_theme.h"
@@ -29,6 +33,9 @@ uint16_t kColorTagType = 0x5DFF;
 uint16_t kColorTagAltitude = 0xFFE0;
 uint16_t kColorRunway = 0x4D5F;
 uint16_t kColorRunwayLabel = 0x7DFF;
+uint16_t kColorMapWater = 0x012A;
+uint16_t kColorMapLand = 0x2120;
+uint16_t kColorMapOutline = 0x4C95;
 
 }  // namespace radar
 
@@ -196,6 +203,21 @@ void initPalette() {
       tft.color565(radar::kRunwayR, radar::kRunwayG, radar::kRunwayB);
   radar::kColorRunwayLabel = tft.color565(radar::kRunwayLabelR, radar::kRunwayLabelG,
                                           radar::kRunwayLabelB);
+  if (config::kDisplayRgbOrder) {
+    radar::kColorMapWater =
+        tft.color565(radar::kMapWaterB, radar::kMapWaterG, radar::kMapWaterR);
+    radar::kColorMapLand =
+        tft.color565(radar::kMapLandB, radar::kMapLandG, radar::kMapLandR);
+    radar::kColorMapOutline =
+        tft.color565(radar::kMapB, radar::kMapG, radar::kMapR);
+  } else {
+    radar::kColorMapWater =
+        tft.color565(radar::kMapWaterR, radar::kMapWaterG, radar::kMapWaterB);
+    radar::kColorMapLand =
+        tft.color565(radar::kMapLandR, radar::kMapLandG, radar::kMapLandB);
+    radar::kColorMapOutline =
+        tft.color565(radar::kMapR, radar::kMapG, radar::kMapB);
+  }
 }
 
 constexpr float kKmPerDeg = 111.0f;
@@ -457,19 +479,19 @@ void drawAircraftTag(int x, int y, const services::adsb::Aircraft& plane) {
   ly = std::max(1, std::min(ly, radar::kSize - block_h - 1));
 
   if (plane.callsign[0] != '\0') {
-    s_draw->setTextColor(radar::kColorLabel, radar::kColorBackground);
+    s_draw->setTextColor(radar::kColorLabel);
     s_draw->drawString(plane.callsign, anchor_x, ly);
   }
   ly += line_h;
 
   if (plane.type[0] != '\0') {
-    s_draw->setTextColor(radar::kColorTagType, radar::kColorBackground);
+    s_draw->setTextColor(radar::kColorTagType);
     s_draw->drawString(plane.type, anchor_x, ly);
   }
   ly += line_h;
 
   if (plane.alt[0] != '\0') {
-    s_draw->setTextColor(radar::kColorTagAltitude, radar::kColorBackground);
+    s_draw->setTextColor(radar::kColorTagAltitude);
     s_draw->drawString(plane.alt, anchor_x, ly);
   }
 }
@@ -672,6 +694,249 @@ void drawScaleLabel(int cx, int cy, int outer_radius) {
                                scaleLabelAnchorX(cx, outer_radius), cy);
 }
 
+bool clipSegmentToCircle(float x0, float y0, float x1, float y1, float cx,
+                         float cy, float r, int* ox0, int* oy0, int* ox1,
+                         int* oy1) {
+  const float dx = x1 - x0;
+  const float dy = y1 - y0;
+  const float fx = x0 - cx;
+  const float fy = y0 - cy;
+  const float r2 = r * r;
+
+  const bool in0 = (fx * fx + fy * fy) <= r2;
+  const float ex = x1 - cx;
+  const float ey = y1 - cy;
+  const bool in1 = (ex * ex + ey * ey) <= r2;
+
+  if (in0 && in1) {
+    *ox0 = static_cast<int>(lroundf(x0));
+    *oy0 = static_cast<int>(lroundf(y0));
+    *ox1 = static_cast<int>(lroundf(x1));
+    *oy1 = static_cast<int>(lroundf(y1));
+    return true;
+  }
+
+  const float a = dx * dx + dy * dy;
+  if (a < 1e-4f) {
+    return false;
+  }
+  const float b = 2.0f * (fx * dx + fy * dy);
+  const float c = fx * fx + fy * fy - r2;
+  const float disc = b * b - 4.0f * a * c;
+  if (disc < 0.0f) {
+    return false;
+  }
+
+  const float sqrt_d = sqrtf(disc);
+  float t0 = (-b - sqrt_d) / (2.0f * a);
+  float t1 = (-b + sqrt_d) / (2.0f * a);
+  if (t1 < 0.0f || t0 > 1.0f) {
+    return false;
+  }
+  if (t0 < 0.0f) t0 = 0.0f;
+  if (t1 > 1.0f) t1 = 1.0f;
+
+  *ox0 = static_cast<int>(lroundf(x0 + t0 * dx));
+  *oy0 = static_cast<int>(lroundf(y0 + t0 * dy));
+  *ox1 = static_cast<int>(lroundf(x0 + t1 * dx));
+  *oy1 = static_cast<int>(lroundf(y0 + t1 * dy));
+  return true;
+}
+
+template <typename Gfx>
+struct MapDrawCtx {
+  Gfx* gfx;
+  float px_per_10m;
+  float cx;
+  float cy;
+  float clip_r;
+};
+
+template <typename Gfx>
+void drawMapSegmentCb(const services::map::Segment& seg, void* raw_ctx) {
+  auto* ctx = static_cast<MapDrawCtx<Gfx>*>(raw_ctx);
+  const float x0 = ctx->cx + static_cast<float>(seg.dx1_10m) * ctx->px_per_10m;
+  const float y0 = ctx->cy - static_cast<float>(seg.dy1_10m) * ctx->px_per_10m;
+  const float x1 = ctx->cx + static_cast<float>(seg.dx2_10m) * ctx->px_per_10m;
+  const float y1 = ctx->cy - static_cast<float>(seg.dy2_10m) * ctx->px_per_10m;
+
+  int ix0 = 0, iy0 = 0, ix1 = 0, iy1 = 0;
+  if (clipSegmentToCircle(x0, y0, x1, y1, ctx->cx, ctx->cy, ctx->clip_r,
+                          &ix0, &iy0, &ix1, &iy1)) {
+    ctx->gfx->drawLine(ix0, iy0, ix1, iy1, radar::kColorMapOutline);
+  }
+}
+
+struct ScanEdge {
+  float x0;
+  float y0;
+  float x1;
+  float y1;
+};
+
+constexpr size_t kMaxScanEdges = 256;
+ScanEdge s_scan_edges[kMaxScanEdges];
+
+template <typename Gfx>
+void drawWorldCoastline(Gfx& gfx) {
+  const float outer_km = radar::rangeCurrent().outer_km;
+  const float px_per_km = static_cast<float>(radar::kGridOuterRadius) / outer_km;
+  const double clat = services::location::lat();
+  const double clon = services::location::lon();
+  const float cos_lat = fmaxf(0.2f, cosf(static_cast<float>(clat) * kDegToRad));
+  const float cx = static_cast<float>(radar::kCenterX);
+  const float cy = static_cast<float>(radar::kCenterY);
+  const int r_int = radar::kGridOuterRadius - 1;
+  const float clip_r = static_cast<float>(r_int);
+
+  // 1. Fill radar disc with ocean blue water
+  gfx.fillCircle(radar::kCenterX, radar::kCenterY, r_int, radar::kColorMapWater);
+
+  // 2. Collect all closed land polygon edges straddling the screen latitude band
+  const float dlat_deg = (outer_km / kKmPerDeg) + 0.05f;
+  const float dlon_deg = (outer_km / (kKmPerDeg * cos_lat)) + 0.05f;
+  const int16_t min_lat = static_cast<int16_t>(floorf((clat - dlat_deg) * 100.0f));
+  const int16_t max_lat = static_cast<int16_t>(ceilf((clat + dlat_deg) * 100.0f));
+  const int16_t min_lon = static_cast<int16_t>(floorf((clon - dlon_deg) * 100.0f));
+  const int16_t max_lon = static_cast<int16_t>(ceilf((clon + dlon_deg) * 100.0f));
+
+  const float y_min_screen = cy - clip_r;
+  const float y_max_screen = cy + clip_r;
+
+  size_t edge_count = 0;
+  for (size_t p = 0; p < data::kWorldCoastPolylineCount; ++p) {
+    const data::CoastPolyline& poly = data::kWorldCoastPolylines[p];
+    // Reject polygons completely outside screen lat or lon bounds
+    // (closed rings wholly west of min_lon have even crossings -> 0 net parity)
+    if (poly.max_lat < min_lat || poly.min_lat > max_lat ||
+        poly.max_lon < min_lon || poly.min_lon > max_lon) {
+      continue;
+    }
+    const data::CoastVertex* v = &data::kWorldCoastVertices[poly.offset];
+    const uint16_t n = poly.count;
+    for (uint16_t i = 0; i < n; ++i) {
+      const data::CoastVertex& a = v[i];
+      const data::CoastVertex& b = v[(i + 1 < n) ? (i + 1) : 0];
+      if ((a.lat_cdeg < min_lat && b.lat_cdeg < min_lat) ||
+          (a.lat_cdeg > max_lat && b.lat_cdeg > max_lat)) {
+        continue;
+      }
+
+      const float lat0 = static_cast<float>(a.lat_cdeg) * 0.01f;
+      const float lon0 = static_cast<float>(a.lon_cdeg) * 0.01f;
+      const float lat1 = static_cast<float>(b.lat_cdeg) * 0.01f;
+      const float lon1 = static_cast<float>(b.lon_cdeg) * 0.01f;
+
+      float x0 = cx + static_cast<float>(lon0 - clon) * kKmPerDeg * cos_lat * px_per_km;
+      float y0 = cy - static_cast<float>(lat0 - clat) * kKmPerDeg * px_per_km;
+      float x1 = cx + static_cast<float>(lon1 - clon) * kKmPerDeg * cos_lat * px_per_km;
+      float y1 = cy - static_cast<float>(lat1 - clat) * kKmPerDeg * px_per_km;
+
+      if ((y0 < y_min_screen && y1 < y_min_screen) ||
+          (y0 > y_max_screen && y1 > y_max_screen)) {
+        continue;
+      }
+
+      if (y0 > y1) {
+        std::swap(x0, x1);
+        std::swap(y0, y1);
+      }
+      if (edge_count < kMaxScanEdges) {
+        s_scan_edges[edge_count++] = {x0, y0, x1, y1};
+      }
+    }
+  }
+
+  // 3. Scanline even-odd fill for land polygons, clipped to radar disc
+  if (edge_count > 0) {
+    float xs[64];
+    const int y_start = radar::kCenterY - r_int;
+    const int y_end = radar::kCenterY + r_int;
+    const float r2 = clip_r * clip_r;
+
+    for (int y = y_start; y <= y_end; ++y) {
+      const float yf = static_cast<float>(y) + 0.5f;
+      size_t nx = 0;
+      for (size_t e = 0; e < edge_count && nx < 64; ++e) {
+        const ScanEdge& ed = s_scan_edges[e];
+        if (ed.y0 <= yf && ed.y1 > yf) {
+          const float t = (yf - ed.y0) / (ed.y1 - ed.y0);
+          xs[nx++] = ed.x0 + t * (ed.x1 - ed.x0);
+        }
+      }
+      if (nx < 2) {
+        continue;
+      }
+      // Insertion sort X crossings
+      for (size_t i = 1; i < nx; ++i) {
+        const float key = xs[i];
+        size_t j = i;
+        while (j > 0 && xs[j - 1] > key) {
+          xs[j] = xs[j - 1];
+          --j;
+        }
+        xs[j] = key;
+      }
+
+      const float dy = static_cast<float>(y - radar::kCenterY);
+      const float half_w = sqrtf(fmaxf(0.0f, r2 - dy * dy));
+      const int c_left = static_cast<int>(ceilf(cx - half_w));
+      const int c_right = static_cast<int>(floorf(cx + half_w));
+
+      for (size_t i = 0; i + 1 < nx; i += 2) {
+        int x0 = static_cast<int>(ceilf(xs[i]));
+        int x1 = static_cast<int>(floorf(xs[i + 1]));
+        if (x1 < c_left || x0 > c_right) {
+          continue;
+        }
+        if (x0 < c_left) x0 = c_left;
+        if (x1 > c_right) x1 = c_right;
+        if (x1 >= x0) {
+          gfx.drawFastHLine(x0, y, x1 - x0 + 1, radar::kColorMapLand);
+        }
+      }
+    }
+
+    // 4. Stroke crisp coastline edge on top of land fill
+    for (size_t e = 0; e < edge_count; ++e) {
+      const ScanEdge& ed = s_scan_edges[e];
+      if ((ed.x0 < 0.0f && ed.x1 < 0.0f) ||
+          (ed.x0 > static_cast<float>(radar::kSize) &&
+           ed.x1 > static_cast<float>(radar::kSize))) {
+        continue;
+      }
+      int ix0 = 0, iy0 = 0, ix1 = 0, iy1 = 0;
+      if (clipSegmentToCircle(ed.x0, ed.y0, ed.x1, ed.y1, cx, cy, clip_r,
+                              &ix0, &iy0, &ix1, &iy1)) {
+        gfx.drawLine(ix0, iy0, ix1, iy1, radar::kColorMapOutline);
+      }
+    }
+  }
+}
+
+template <typename Gfx>
+void drawMapOutline(Gfx& gfx) {
+  if (!radar::showMapOutline()) {
+    return;
+  }
+  // Always draw built-in worldwide coastline (instant, offline, 0 RAM).
+  drawWorldCoastline(gfx);
+
+  // Also overlay high-detail Overpass segments (coastlines/motorways) if cached.
+  if (services::map::hasSegments()) {
+    const float outer_km = radar::rangeCurrent().outer_km;
+    MapDrawCtx<Gfx> ctx;
+    ctx.gfx = &gfx;
+    ctx.px_per_10m =
+        (static_cast<float>(radar::kGridOuterRadius) / outer_km) * 0.01f;
+    ctx.cx = static_cast<float>(radar::kCenterX);
+    ctx.cy = static_cast<float>(radar::kCenterY);
+    ctx.clip_r = static_cast<float>(radar::kGridOuterRadius - 1);
+
+    services::map::forEachSegment(&drawMapSegmentCb<Gfx>, &ctx);
+  }
+}
+
 template <typename Gfx>
 void drawStaticGrid(Gfx& gfx) {
   initLabelMetrics();
@@ -682,9 +947,10 @@ void drawStaticGrid(Gfx& gfx) {
   const int grid_r = radar::kGridOuterRadius;
 
   gfx.fillScreen(radar::kColorBackground);
+  initPalette();
+  drawMapOutline(gfx);
   drawRings(cx, cy, grid_r);
   drawCrosshairs(cx, cy, grid_r, radar::kColorGrid);
-  initPalette();
   runway::drawLargeAirportRunways(gfx);
   drawCenterDot(cx, cy);
   drawCardinalLabels();
@@ -745,6 +1011,190 @@ void radarDisplayRefreshAircraft() {
   }
 
   radarDisplayDraw();
+}
+
+bool radarDisplayHitTest(int tx, int ty, services::adsb::Aircraft* out_plane) {
+  if (out_plane == nullptr) {
+    return false;
+  }
+  static services::adsb::Aircraft planes[services::adsb::kMaxAircraft];
+  unsigned long base_ms = 0;
+  const size_t n = services::adsb::snapshotAircraft(
+      planes, services::adsb::kMaxAircraft, &base_ms);
+
+  const int max_d2 = radar::kTouchHitRadiusPx * radar::kTouchHitRadiusPx;
+  int best_d2 = max_d2 + 1;
+  int best_idx = -1;
+
+  for (size_t i = 0; i < n; ++i) {
+    float lat = 0.0f;
+    float lon = 0.0f;
+    extrapolatedLatLon(planes[i], base_ms, &lat, &lon);
+
+    float dx_km = 0.0f;
+    float dy_km = 0.0f;
+    float dist_km = 0.0f;
+    offsetKmFromCenter(lat, lon, &dx_km, &dy_km, &dist_km);
+    if (!isInsideOuterRingKm(dist_km)) {
+      continue;
+    }
+
+    int px = 0;
+    int py = 0;
+    latLonToScreen(lat, lon, &px, &py);
+    const int ddx = tx - px;
+    const int ddy = ty - py;
+    const int d2 = ddx * ddx + ddy * ddy;
+    if (d2 < best_d2) {
+      best_d2 = d2;
+      best_idx = static_cast<int>(i);
+    }
+  }
+
+  if (best_idx < 0) {
+    return false;
+  }
+  *out_plane = planes[best_idx];
+  return true;
+}
+
+bool radarDisplayHitTestRangeLabel(int tx, int ty) {
+  const int rx = scaleLabelAnchorX(radar::kCenterX, radar::kGridOuterRadius);
+  return tx >= (rx - 44) && tx <= (rx + 12) &&
+         std::abs(ty - radar::kCenterY) <= 24;
+}
+
+namespace {
+
+template <typename Gfx>
+void drawDetailCard(Gfx& gfx, const services::adsb::Aircraft& plane,
+                    const services::route::RouteInfo* route) {
+  initPalette();
+  initLabelMetrics();
+  initTagLabelMetrics();
+  const DrawScope scope(gfx);
+  displayFontEnsureLoaded(gfx);
+
+  const int cx = radar::kCenterX;
+  const int cy = radar::kCenterY;
+
+  gfx.fillScreen(radar::kColorBackground);
+  drawGridRing(cx, cy, radar::kGridOuterRadius + 6, radar::kColorGrid);
+
+  // Header: Callsign
+  gfx.setTextDatum(textdatum_t::middle_center);
+  if (displayFontIsSmooth()) {
+    displayFontSetSmoothSize(gfx, 1.15f);
+  } else {
+    displayFontSetBitmap(gfx, &fonts::FreeSansBold12pt7b);
+  }
+  gfx.setTextColor(radar::kColorLabel, radar::kColorBackground);
+  gfx.drawString(plane.callsign[0] ? plane.callsign : "UNKNOWN", cx, 44);
+
+  // Airline (if known)
+  if (displayFontIsSmooth()) {
+    displayFontSetSmoothSize(gfx, 0.58f);
+  } else {
+    displayFontSetBitmap(gfx, &fonts::FreeSansBold9pt7b);
+  }
+  if (route != nullptr && route->found && route->airline[0] != '\0') {
+    gfx.setTextColor(radar::kColorRunwayLabel, radar::kColorBackground);
+    gfx.drawString(route->airline, cx, 68);
+  }
+
+  // Divider line
+  gfx.drawFastHLine(38, 82, radar::kSize - 76, radar::kColorGrid);
+
+  // Route banner: ORG -> DST
+  if (displayFontIsSmooth()) {
+    displayFontSetSmoothSize(gfx, 1.05f);
+  } else {
+    displayFontSetBitmap(gfx, &fonts::FreeSansBold12pt7b);
+  }
+  char route_buf[24];
+  if (route == nullptr) {
+    gfx.setTextColor(radar::kColorTagType, radar::kColorBackground);
+    gfx.drawString("Loading route...", cx, 106);
+  } else if (route->found) {
+    snprintf(route_buf, sizeof(route_buf), "%s -> %s",
+             route->origin_code[0] ? route->origin_code : "?",
+             route->dest_code[0] ? route->dest_code : "?");
+    gfx.setTextColor(radar::kColorTagType, radar::kColorBackground);
+    gfx.drawString(route_buf, cx, 104);
+
+    // City names below route codes
+    if (route->origin_city[0] != '\0' || route->dest_city[0] != '\0') {
+      if (displayFontIsSmooth()) {
+        displayFontSetSmoothSize(gfx, 0.52f);
+      } else {
+        displayFontSetBitmap(gfx, &fonts::FreeSansBold9pt7b);
+      }
+      char cities[44];
+      snprintf(cities, sizeof(cities), "%.16s - %.16s",
+               route->origin_city[0] ? route->origin_city : "?",
+               route->dest_city[0] ? route->dest_city : "?");
+      gfx.setTextColor(radar::kColorLabel, radar::kColorBackground);
+      gfx.drawString(cities, cx, 126);
+    }
+  } else {
+    gfx.setTextColor(radar::kColorGrid, radar::kColorBackground);
+    gfx.drawString("Route N/A", cx, 106);
+  }
+
+  // Divider line
+  gfx.drawFastHLine(38, 140, radar::kSize - 76, radar::kColorGrid);
+
+  // Aircraft Type & Registration
+  if (displayFontIsSmooth()) {
+    displayFontSetSmoothSize(gfx, 0.68f);
+  } else {
+    displayFontSetBitmap(gfx, &fonts::FreeSansBold9pt7b);
+  }
+  char type_line[32];
+  if (plane.type[0] != '\0' && plane.reg[0] != '\0') {
+    snprintf(type_line, sizeof(type_line), "Type: %s  (%s)", plane.type, plane.reg);
+  } else if (plane.type[0] != '\0') {
+    snprintf(type_line, sizeof(type_line), "Type: %s", plane.type);
+  } else if (plane.reg[0] != '\0') {
+    snprintf(type_line, sizeof(type_line), "Reg: %s", plane.reg);
+  } else {
+    snprintf(type_line, sizeof(type_line), "ICAO: %s",
+             plane.hex[0] ? plane.hex : "?");
+  }
+  gfx.setTextColor(radar::kColorTagAltitude, radar::kColorBackground);
+  gfx.drawString(type_line, cx, 158);
+
+  // Altitude & Speed & Heading
+  char perf_line[36];
+  snprintf(perf_line, sizeof(perf_line), "%s  %d kt  %03d deg",
+           plane.alt[0] ? plane.alt : "?",
+           static_cast<int>(lroundf(plane.gs_knots)),
+           static_cast<int>(lroundf(plane.track_deg)) % 360);
+  gfx.setTextColor(radar::kColorLabel, radar::kColorBackground);
+  gfx.drawString(perf_line, cx, 180);
+
+  // Footer hint
+  if (displayFontIsSmooth()) {
+    displayFontSetSmoothSize(gfx, 0.50f);
+  } else {
+    displayFontSetBitmap(gfx, &fonts::FreeSansBold9pt7b);
+  }
+  gfx.setTextColor(radar::kColorGrid, radar::kColorBackground);
+  gfx.drawString("Tap to close", cx, 208);
+  gfx.setTextDatum(textdatum_t::top_left);
+}
+
+}  // namespace
+
+void radarDisplayDrawAircraftDetail(const services::adsb::Aircraft& plane,
+                                    const services::route::RouteInfo* route) {
+  if (ensureFrameSprite()) {
+    drawDetailCard(s_frame, plane, route);
+    s_frame.pushSprite(0, 0);
+    tft.setTextDatum(textdatum_t::top_left);
+    return;
+  }
+  drawDetailCard(tft, plane, route);
 }
 
 }  // namespace ui

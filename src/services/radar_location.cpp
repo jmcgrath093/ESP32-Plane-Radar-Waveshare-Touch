@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "config.h"
+#include "services/map_outline.h"
 
 namespace services::location {
 
@@ -35,6 +36,7 @@ bool validLatLon(double lat, double lon) {
 }
 
 void persist(double lat, double lon) {
+  const bool changed = (lat != s_lat) || (lon != s_lon);
   Preferences prefs;
   prefs.begin(kPrefsNamespace, false);
   prefs.putDouble(kKeyLat, lat);
@@ -42,6 +44,9 @@ void persist(double lat, double lon) {
   prefs.end();
   s_lat = lat;
   s_lon = lon;
+  if (changed) {
+    services::map::invalidate();
+  }
 }
 
 }  // namespace
@@ -86,6 +91,7 @@ void clear() {
   prefs.end();
   s_lat = config::kDefaultRadarLat;
   s_lon = config::kDefaultRadarLon;
+  services::map::invalidate();
 }
 
 }  // namespace services::location

@@ -35,6 +35,20 @@ constexpr gpio_num_t kDisplayPinCs = GPIO_NUM_1;
 constexpr gpio_num_t kDisplayPinDc = GPIO_NUM_10;
 constexpr gpio_num_t kDisplayPinMosi = GPIO_NUM_3;  // display SDA
 constexpr gpio_num_t kDisplayPinSclk = GPIO_NUM_4;  // display SCL
+/** Optional PWM backlight pin (GPIO 5). If LCD_BL is tied to 3V3, this is harmless. */
+constexpr gpio_num_t kDisplayPinBl = GPIO_NUM_5;
+
+// --- Touch: Waveshare 1.28" CST816S capacitive touch (I2C) ---
+constexpr gpio_num_t kTouchPinSda = GPIO_NUM_6;
+constexpr gpio_num_t kTouchPinScl = GPIO_NUM_7;
+constexpr gpio_num_t kTouchPinInt = GPIO_NUM_20;
+constexpr gpio_num_t kTouchPinRst = GPIO_NUM_21;
+constexpr uint8_t kTouchI2cAddr = 0x15;
+constexpr uint32_t kTouchI2cFreqHz = 400000;
+/** Minimum ms between accepted touch taps (debounce). */
+constexpr unsigned long kTouchDebounceMs = 300;
+/** Auto-dismiss aircraft detail popup after this duration (ms). */
+constexpr unsigned long kDetailPopupTimeoutMs = 15000;
 
 constexpr int kDisplayWidth = 240;
 constexpr int kDisplayHeight = 240;

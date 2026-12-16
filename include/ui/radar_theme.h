@@ -62,6 +62,9 @@ constexpr int kBeyondRingScreenMarginPx = 2;
 /** Target cap height (px) for aircraft tags (bold, slightly above scale label). */
 constexpr int kAircraftTagLabelHeightPx = 13;
 
+/** Touch hit radius around aircraft symbol (px). */
+constexpr int kTouchHitRadiusPx = 28;
+
 /** RGB565 palette targets (applied in initPalette). */
 constexpr uint8_t kBgR = 4;
 constexpr uint8_t kBgG = 10;
@@ -88,6 +91,17 @@ constexpr uint8_t kRunwayB = 170;
 constexpr uint8_t kRunwayLabelR = 110;
 constexpr uint8_t kRunwayLabelG = 210;
 constexpr uint8_t kRunwayLabelB = 230;
+/** Aviation Chart palette (tuned for 8-bit RGB332 frame sprite):
+ *  Deep ocean blue water, muted dark slate-earth land, crisp pale-teal coast. */
+constexpr uint8_t kMapWaterR = 0;
+constexpr uint8_t kMapWaterG = 36;
+constexpr uint8_t kMapWaterB = 85;
+constexpr uint8_t kMapLandR = 36;
+constexpr uint8_t kMapLandG = 36;
+constexpr uint8_t kMapLandB = 0;
+constexpr uint8_t kMapR = 73;
+constexpr uint8_t kMapG = 146;
+constexpr uint8_t kMapB = 170;
 
 extern uint16_t kColorBackground;
 extern uint16_t kColorGrid;
@@ -99,5 +113,8 @@ extern uint16_t kColorTagType;
 extern uint16_t kColorTagAltitude;
 extern uint16_t kColorRunway;
 extern uint16_t kColorRunwayLabel;
+extern uint16_t kColorMapWater;
+extern uint16_t kColorMapLand;
+extern uint16_t kColorMapOutline;
 
 }  // namespace ui::radar

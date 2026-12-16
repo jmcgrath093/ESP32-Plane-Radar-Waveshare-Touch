@@ -16,6 +16,8 @@ struct Aircraft {
    *  reflects the estimated current location, not the already-stale fix. */
   uint32_t pos_age_ms;
   char callsign[9];
+  char hex[8];
+  char reg[10];
   char type[5];
   char alt[12];
 };

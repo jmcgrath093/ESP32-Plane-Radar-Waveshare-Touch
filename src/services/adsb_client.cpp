@@ -233,8 +233,11 @@ void formatAltitudeTag(const JsonObject& plane, char* out, size_t out_len) {
 
 void fillTagFields(Aircraft* ac, const JsonObject& plane) {
   copyJsonStringTrimmed(plane, "flight", ac->callsign, sizeof(ac->callsign));
+  copyJsonStringTrimmed(plane, "hex", ac->hex, sizeof(ac->hex));
+  copyJsonStringTrimmed(plane, "r", ac->reg, sizeof(ac->reg));
   if (ac->callsign[0] == '\0') {
-    copyJsonStringTrimmed(plane, "hex", ac->callsign, sizeof(ac->callsign));
+    strncpy(ac->callsign, ac->hex, sizeof(ac->callsign) - 1);
+    ac->callsign[sizeof(ac->callsign) - 1] = '\0';
   }
 
   copyJsonStringTrimmed(plane, "t", ac->type, sizeof(ac->type));
@@ -291,8 +294,8 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
   JsonObject f = filter["ac"].add<JsonObject>();
   for (const char* key :
        {"lat", "lon", "true_heading", "mag_heading", "track", "dir", "gs",
-        "tas", "ias", "alt_baro", "alt_geom", "seen_pos", "flight", "hex", "t",
-        "category"}) {
+        "tas", "ias", "alt_baro", "alt_geom", "seen_pos", "flight", "hex", "r",
+        "t", "category"}) {
     f[key] = true;
   }
 

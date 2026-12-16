@@ -1,209 +1,174 @@
-# Plane Radar
+# ESP32 Plane Radar — Waveshare 1.28″ Touch Edition
 
-<img width="800" height="450" alt="plane-radar" src="https://github.com/user-attachments/assets/716d0992-dab8-47ba-8f1a-2aec7f607419" />
+Open-source firmware and modified 3D-printable enclosure for an **ESP32-C3 Super Mini** paired with a **Waveshare 1.28″ Touch LCD** (`GC9A01` 240×240 IPS + `CST816S` capacitive touch, SKU 24155).
 
-**3D printed case (STL + assembly):** [MakerWorld](https://makerworld.com/en/models/2872376-esp32-plane-radar-live-ads-b-on-a-round-display#profileId-3207083) · **Firmware:** [Releases](https://github.com/MatixYo/ESP32-Plane-Radar/releases)
+Based on [MatixYo/ESP32-Plane-Radar](https://github.com/MatixYo/ESP32-Plane-Radar) and its original [MakerWorld enclosure](https://makerworld.com/en/models/2872376-esp32-plane-radar-live-ads-b-on-a-round-display#profileId-3207083).
 
-Firmware for an **ESP32-C3 Super Mini** and a **1.28″ round GC9A01** display (240×240). Shows a circular **ADS-B radar** around your configured location, with **WiFiManager** for first-time setup.
+---
 
-## What it does
+## What's New in This Edition
 
-1. **Wi‑Fi setup** (if needed) — captive portal on AP **`PlaneRadar-Setup`**
-2. **Radar** — live aircraft from [adsb.fi](https://opendata.adsb.fi/) on a sonar-style grid
+- **Waveshare 1.28″ Touch LCD Support (`CST816S`):** Native `LovyanGFX` capacitive touch driver over I2C (`GPIO 6/7/20/21`) plus optional PWM backlight control (`GPIO 5`).
+- **Tap-to-Inspect Aircraft Detail Popup:** Tap any aircraft on the radar to open a detail card displaying:
+  - **Callsign & Airline**
+  - **Origin → Destination** airport codes and city names (fetched on-demand via [adsbdb.com](https://www.adsbdb.com/))
+  - **Aircraft Type & Registration** (or ICAO hex)
+  - **Altitude, Ground Speed, and Heading**
+- **Aviation Chart Land & Water Background:** Embedded worldwide **Natural Earth 1:10m** closed land polygons in Flash rendered via scanline fill—**deep ocean blue** water, **muted dark slate** land, and **pale-teal** coastlines—updating automatically whenever you change your latitude/longitude, with zero extra network dependency (plus optional Overpass API overlay and a web-portal toggle).
+- **Tap-to-Cycle Range:** Tap the range scale label on the east (`E`) spoke to cycle zoom presets (`5 → 10 → 15 → 25 km`) without reaching behind the case for the `BOOT` button.
+- **Modified 3D-Printable Case (`case/`):** Adapted Body and Cover STLs (plus the FreeCAD `.FCStd` source) sized specifically for the Waveshare 1.28″ Touch LCD's `38.51 mm` touch-glass flange, flex chin, M2 studs, and 13-pin JST GH1.25 rear connector.
 
-After Wi‑Fi is saved, the device reconnects automatically; the radar runs in the main loop with periodic ADS-B updates (~5 s).
+---
 
-## Controls (BOOT, GPIO 9, active LOW)
+## Controls
+
+### Touchscreen (`CST816S`)
 
 | Action | Effect |
 |--------|--------|
-| **Short tap** | Cycle range preset (5 → 10 → 15 → 25 km); saved to flash |
+| **Tap an aircraft** | Open the aircraft detail popup (nearest aircraft within 28 px) |
+| **Tap anywhere on popup** | Dismiss popup and return to radar (also auto-dismisses after 15 s) |
+| **Tap the east range label** (`10km`) | Cycle range preset (`5 → 10 → 15 → 25 km`); saved to flash |
+
+### Hardware Button (`BOOT`, GPIO 9, active LOW)
+
+| Action | Effect |
+|--------|--------|
+| **Short tap** | Cycle range preset (`5 → 10 → 15 → 25 km`); saved to flash |
 | **Hold 3 s** | Clear Wi‑Fi, location, and units; reboot into setup portal |
 
-During setup you can also hold BOOT at power-on to force a credential reset (same as the long press).
+---
 
-## Wi‑Fi setup portal
+## Wiring (Waveshare 1.28″ Touch LCD ↔ ESP32-C3 Super Mini)
+
+| Waveshare Pin | ESP32-C3 Super Mini | Notes |
+|---------------|---------------------|-------|
+| **VCC** | **3V3** | 3.3V power & logic |
+| **GND** | **GND** | Common ground |
+| **LCD_RST** | **GPIO 0** | Display reset |
+| **LCD_CS** | **GPIO 1** | SPI chip select |
+| **MOSI** | **GPIO 3** | SPI data |
+| **SCLK** | **GPIO 4** | SPI clock |
+| **LCD_DC** | **GPIO 10** | Data / Command |
+| **LCD_BL** | **GPIO 5** *(or **3V3**)* | PWM backlight (or tie to `3V3` for always-on) |
+| **TP_SDA** | **GPIO 6** | Touch I2C data (`CST816S`, addr `0x15`) |
+| **TP_SCL** | **GPIO 7** | Touch I2C clock |
+| **TP_INT** | **GPIO 20** (`RX`) | Touch interrupt |
+| **TP_RST** | **GPIO 21** (`TX`) | Touch reset |
+| **MISO** | *Unconnected* | Not required (display is write-only) |
+
+*(Pin assignments can be customized in [`include/config.h`](include/config.h).)*
+
+---
+
+## 3D-Printable Case (`case/`)
+
+The original enclosure was designed for a generic 7-pin non-touch `GC9A01` breakout. The modified files in [`case/`](case/) adapt it for the **Waveshare 1.28″ Touch LCD (SKU 24155)**:
+
+- [`case/Plane_Radar_Body_Waveshare_1_28_Touch.stl`](case/Plane_Radar_Body_Waveshare_1_28_Touch.stl) — Widened front bezel (`36.20 mm` opening to capture the `38.51 mm` touch-glass flange behind a `0.45 mm` lip), `39.00 mm` internal pocket, and bottom flex-ribbon relief notch.
+- [`case/Plane_Radar_Cover_Waveshare_1_28_Touch.stl`](case/Plane_Radar_Cover_Waveshare_1_28_Touch.stl) — Stepped hollow rear cap providing clearance for the rear M2 studs and 13-pin JST GH1.25 connector/cable, trimmed flush with the 30° stand base so the ESP32-C3 cavity remains unobstructed.
+- [`case/Plane_Radar_Waveshare_Mod.FCStd`](case/Plane_Radar_Waveshare_Mod.FCStd) — FreeCAD source project for adjusting tolerances.
+
+Both STLs are oriented flat on `Z = 0` for printing (`Body` face-down, `Cover` with the rear cap face-down).
+
+---
+
+## Wi‑Fi Setup Portal
 
 **First-time setup** (no saved Wi‑Fi):
 
-1. Connect to **`PlaneRadar-Setup`**
-2. Open **`http://plane-radar.local`** (preferred) or **`http://192.168.4.1`** — both are shown on the yellow setup screen; captive portal may open automatically
-3. Set home Wi‑Fi, then save
+1. Connect to Wi‑Fi hotspot **`PlaneRadar-Setup`**
+2. Open **`http://plane-radar.local`** or **`http://192.168.4.1`**
+3. Enter your Wi‑Fi credentials, **Latitude / Longitude**, and preferences, then save
 
-**Reconfigure anytime** (after the device is on your network):
+**Reconfigure anytime** (once connected to your LAN):
 
-1. Open **`http://plane-radar.local`** or **`http://<device-ip>`** (e.g. from your router or serial log at boot)
-2. Change Wi‑Fi, location, units, or runway overlay; save
+1. Open **`http://plane-radar.local`** or **`http://<device-ip>`**
+2. Update location, units, runways, or map outline; save
 
-The same portal runs on the setup AP and on the device’s LAN IP while connected to Wi‑Fi. mDNS hostname is `plane-radar` → **plane-radar.local** (`kPortalHostname` in `config.h`). Some clients resolve `.local` slowly; use the IP if needed.
+| Portal Setting | Purpose |
+|----------------|---------|
+| **Latitude / Longitude** | Radar center, ADS-B query center, and automatic map center |
+| **Display distances in miles** | Ring scale label in **mi** instead of **km** |
+| **Show airport runways** | Major-airport runway overlay (`large_airport` dataset) |
+| **Show map outline** | Aviation Chart land/water fill and coastline overlay |
 
-**Custom fields** (stored in NVS):
+---
 
-| Field | Purpose |
-|-------|---------|
-| **Latitude / Longitude** | Radar center and ADS-B query position (defaults in `config.h` until set) |
-| **Display distances in miles** | Ring scale label in **mi** instead of **km** (e.g. `6mi` vs `10km`) |
-| **Show airport runways** | Major-airport runway overlay on the radar (off to hide) |
+## Radar Display & Data Sources
 
-After a reset, the device reboots and shows the setup screen immediately (no “Connecting” loop on stale credentials).
+- **Live ADS-B Traffic:** Polled every 5 s from [`https://opendata.adsb.fi/api/v3/`](https://opendata.adsb.fi/) and dead-reckoned at 4 Hz for smooth motion.
+- **Flight Route Lookups:** On-demand lookup via [`https://api.adsbdb.com/v0/callsign/`](https://www.adsbdb.com/) when an aircraft is tapped, with an 8-entry RAM cache. *(Commercial flights with ICAO callsigns show airline and origin/destination; private/GA flights show `Route N/A` alongside type/registration.)*
+- **Worldwide Land & Water Map:** Built-in Natural Earth 1:10m closed land polygons (`src/data/world_coastline_data.cpp`), regenerate with `python scripts/build_world_coastline.py`.
+- **Major Airport Runways:** Built-in OurAirports dataset (`src/data/large_airports_data.cpp`), regenerate with `python scripts/build_large_airports.py`.
 
-## Radar display
+---
 
-### Grid
+## Project Layout
 
-- Dark blue background, subdued green rings and crosshairs
-- White **N / S / E / W** at the bezel; range label on the **east** spoke (ring 3 = ¾ of outer radius)
-- White center dot
-
-Layout and colors: `include/ui/radar_theme.h`.
-
-### Range presets
-
-| Ring 3 label | Outer radius (aircraft scale) |
-|------------|-------------------------------|
-| 5 km / 3 mi | ~6.7 km |
-| 10 km / 6 mi | ~13.3 km (default) |
-| 15 km / 9 mi | ~20 km |
-| 25 km / 16 mi | ~33.3 km |
-
-Preset and miles/km choice persist across reboot (`planeradar` NVS namespace).
-
-### Runways
-
-- Major airports from OurAirports (`large_airport`); all open runway strips in range (helipads excluded)
-- Teal runway lines with one ICAO label per airport (e.g. `KJFK`); toggle in the Wi‑Fi setup portal
-- Update the embedded list: `python3 scripts/build_large_airports.py`
-
-### Aircraft
-
-- **Inside the outer ring** — red heading triangle, magenta speed vector (clipped at the ring), callsign / type / altitude tags
-- **Outside the ring** (still within ADS-B fetch) — small **red dot on the screen rim** at the correct bearing (direction cue; not distance-accurate past the ring)
-- **Tags** — placed toward the **center**: west (left) → tag on the **right** of the symbol; east (right) → tag on the **left**
-
-As range decreases (or aircraft approach), targets move inward; beyond-ring dots become full symbols when they cross the outer ring.
-
-### ADS-B
-
-- Source: `https://opendata.adsb.fi/api/v3/`
-- Fetch radius: `ui::radar::fetchRadiusKm()` — scales with the active preset to roughly the screen edge (so rim dots have data)
-- Poll interval: `kAdsbFetchIntervalMs` (5 s) in `config.h`
-- Ground aircraft hidden by default (`kAdsbShowGroundAircraft`)
-
-## Configuration
-
-Edit **`include/config.h`** for hardware and behavior:
-
-| Area | Keys / notes |
-|------|----------------|
-| Portal | `kPortalApName`, `kPortalIp`, `kPortalHostname` / `kPortalHostUrl` (mDNS; needs `-DWM_MDNS` in `platformio.ini`) |
-| Wi‑Fi timing | connect attempts, reconnect grace, portal timeout (`0` = no timeout) |
-| BOOT | `kBootPin`, `kBootResetHoldMs`, `kBootTapMinMs` |
-| Display SPI | pins, `kDisplayInvert`, `kDisplayRgbOrder`, `kDisplaySpiWriteHz` |
-| Default location | `kDefaultRadarLat`, `kDefaultRadarLon` (until portal overrides) |
-| ADS-B | `kAdsbFetchIntervalMs`, `kAdsbShowGroundAircraft` |
-
-Range presets: `include/ui/radar_range.h` (`kRangePresets`).
-
-## Project layout
-
-```
+```text
+case/
+  Plane_Radar_Body_Waveshare_1_28_Touch.stl
+  Plane_Radar_Cover_Waveshare_1_28_Touch.stl
+  Plane_Radar_Waveshare_Mod.FCStd
+data/
+  ui_font.vlw                  — embedded smooth UI font (Noto Sans Bold)
 include/
-  config.h
-  hardware/
-    lgfx_config.hpp
-    display.h
-    display_font.h
+  config.h                     — pins (SPI, I2C touch, backlight), timings, defaults
   data/
     large_airports.h
-  ui/
-    radar_theme.h
-    radar_range.h
-    radar_display.h
-    runway_overlay.h
-    status_screens.h
+    world_coastline.h          — worldwide closed land polygon tables
+  hardware/
+    lgfx_config.hpp            — LovyanGFX GC9A01 + CST816S + Light_PWM config
+    display.h / display_font.h
   services/
-    wifi_setup.h
-    radar_location.h
-    adsb_client.h
-data/
-  ui_font.vlw              — embedded smooth UI font (Noto Sans Bold)
+    adsb_client.h              — adsb.fi live traffic client
+    flight_route.h             — on-demand adsbdb.com route lookup + cache
+    map_outline.h              — optional Overpass vector cache (LittleFS)
+    radar_location.h           — NVS lat/lon storage
+    wifi_setup.h               — WiFiManager captive & LAN portal
+  ui/
+    radar_display.h            — Aviation Chart scanline fill, aircraft, detail popup
+    radar_range.h / radar_theme.h / runway_overlay.h / status_screens.h
 scripts/
   build_large_airports.py
+  build_world_coastline.py
+  merge_firmware.py
 src/
   main.cpp
-  data/
-    large_airports_data.cpp
-  hardware/
-  ui/
-  services/
+  data/ / hardware/ / services/ / ui/
 ```
 
-## Wiring (GC9A01 ↔ ESP32-C3 Super Mini)
+---
 
-| Display | ESP32-C3 |
-|---------|----------|
-| VCC | 3V3 |
-| GND | GND |
-| RST | GPIO **0** |
-| CS | GPIO **1** |
-| DC | GPIO **10** |
-| SDA (MOSI) | GPIO **3** |
-| SCL (SCLK) | GPIO **4** |
-| BOOT (user) | GPIO **9** |
+## Building & Flashing (PlatformIO)
 
-## Build
+1. Open this folder in **VS Code** with the **PlatformIO IDE** extension.
+2. Connect your ESP32-C3 Super Mini via USB-C.
+   *(If flashing fails to connect, hold **BOOT**, tap **RST** or replug USB, release **BOOT**, then upload.)*
+3. Build & upload:
 
 ```bash
-pio run -t upload
+pio run -e supermini -t upload
 pio device monitor
 ```
 
-- PlatformIO env: **`supermini`**
-- Serial: **115200** baud
-- USB CDC on boot enabled in `platformio.ini` for the Super Mini
+### Merged Web-Flashable `.bin`
 
-### Web-flashable release image
-
-Single `.bin` for [esptool-js](https://espressif.github.io/esptool-js/) and similar tools (ESP32-C3, 4 MB, flash at **0x0**):
-
-```bash
-chmod +x scripts/merge-firmware.sh   # once
-./scripts/merge-firmware.sh
-```
-
-Writes `release/plane-radar-merged.bin`. Skip rebuild if firmware is already built:
-
-```bash
-./scripts/merge-firmware.sh --no-build
-```
-
-Or via PlatformIO only (output: `.pio/build/supermini/firmware-merged.bin`):
+To create a single `.bin` image flashable at offset `0x0` with [esptool-js](https://espressif.github.io/esptool-js/):
 
 ```bash
 pio run -e supermini
-pio run -t merge -e supermini
+pio run -e supermini -t merge
 ```
 
-Put the board in download mode (hold **BOOT**, tap **RESET**), then flash with Chrome/Edge over USB.
+Output: `.pio/build/supermini/firmware-merged.bin`.
 
-### CI and releases (GitHub Actions)
+---
 
-| Workflow | When | Output |
-|----------|------|--------|
-| [Build](.github/workflows/build.yml) | Push / PR to `main` | Artifact `plane-radar-supermini` (merged + split `.bin` files, ~90 days) |
-| [Release](.github/workflows/release.yml) | Git tag `v*` (e.g. `v1.0.0`) | GitHub Release asset `plane-radar-v1.0.0.bin` + `.sha256` |
+## Credits & License
 
-To ship a version users can download:
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-The release workflow builds firmware in CI and attaches the merged image to the release. Download from **Releases** on GitHub, then flash at **0x0** (ESP32-C3, 4 MB).
-
-## Dependencies
-
-- [LovyanGFX](https://github.com/lovyan03/LovyanGFX)
-- [WiFiManager](https://github.com/tzapu/WiFiManager)
-- [ArduinoJson](https://github.com/bblanchon/ArduinoJson)
+- Original firmware & concept: [MatixYo/ESP32-Plane-Radar](https://github.com/MatixYo/ESP32-Plane-Radar)
+- Libraries: [LovyanGFX](https://github.com/lovyan03/LovyanGFX), [WiFiManager](https://github.com/tzapu/WiFiManager), [ArduinoJson](https://github.com/bblanchon/ArduinoJson)
+- Map data: [Natural Earth](https://www.naturalearthdata.com/) (Public Domain), [OurAirports](https://ourairports.com/)
+- License: [MIT](LICENSE)
